@@ -3,6 +3,12 @@ require_farmacia();
 $action = g('action');
 $F = fid();
 
+function con_imagen(array $rows)
+{
+    foreach ($rows as &$r) $r['img'] = isset($r['imagen']) ? img_url($r['imagen']) : null;
+    return $rows;
+}
+
 function api_input()
 {
     $raw = file_get_contents('php://input');
@@ -19,17 +25,17 @@ if ($action === 'productos') {
         $w .= ' AND (p.codigo = ? OR p.nombre LIKE ? OR p.principio_activo LIKE ? OR p.laboratorio LIKE ?)';
         array_push($params, $t, '%' . $t . '%', '%' . $t . '%', '%' . $t . '%');
     }
-    $rows = all("SELECT p.id, p.codigo, p.nombre, p.presentacion, p.principio_activo, p.laboratorio, p.precio_venta, p.precio_compra, p.requiere_receta, p.stock_minimo,
+    $rows = all("SELECT p.id, p.codigo, p.nombre, p.presentacion, p.principio_activo, p.laboratorio, p.precio_venta, p.precio_compra, p.requiere_receta, p.stock_minimo, p.imagen,
         COALESCE(SUM(CASE WHEN l.fecha_vencimiento IS NULL OR l.fecha_vencimiento >= CURDATE() THEN l.cantidad_actual ELSE 0 END),0) stock,
         MIN(CASE WHEN l.cantidad_actual > 0 AND (l.fecha_vencimiento IS NULL OR l.fecha_vencimiento >= CURDATE()) THEN l.fecha_vencimiento END) prox_venc
         FROM productos p LEFT JOIN lotes l ON l.producto_id = p.id AND l.cantidad_actual > 0
         WHERE $w GROUP BY p.id ORDER BY (p.codigo = " . db()->quote($t) . ") DESC, p.nombre LIMIT 20", $params);
     if ($soloStock) $rows = array_values(array_filter($rows, function ($r) { return $r['stock'] > 0; }));
-    json_out(['ok' => true, 'data' => $rows]);
+    json_out(['ok' => true, 'data' => con_imagen($rows)]);
 }
 
 if ($action === 'top_productos') {
-    $sel = "SELECT p.id, p.codigo, p.nombre, p.presentacion, p.principio_activo, p.laboratorio, p.precio_venta, p.precio_compra, p.requiere_receta, p.stock_minimo,
+    $sel = "SELECT p.id, p.codigo, p.nombre, p.presentacion, p.principio_activo, p.laboratorio, p.precio_venta, p.precio_compra, p.requiere_receta, p.stock_minimo, p.imagen,
         (SELECT COALESCE(SUM(l.cantidad_actual),0) FROM lotes l WHERE l.producto_id = p.id AND l.cantidad_actual > 0 AND (l.fecha_vencimiento IS NULL OR l.fecha_vencimiento >= CURDATE())) stock,
         (SELECT MIN(l.fecha_vencimiento) FROM lotes l WHERE l.producto_id = p.id AND l.cantidad_actual > 0 AND (l.fecha_vencimiento IS NULL OR l.fecha_vencimiento >= CURDATE())) prox_venc";
     $rows = all("$sel, t.vendido FROM productos p JOIN (
@@ -43,7 +49,7 @@ if ($action === 'top_productos') {
             HAVING stock > 0 ORDER BY p.id DESC LIMIT " . (12 - count($rows)), [$F]);
         $rows = array_merge($rows, $extra);
     }
-    json_out(['ok' => true, 'data' => $rows]);
+    json_out(['ok' => true, 'data' => con_imagen($rows)]);
 }
 
 if ($action === 'clientes') {
@@ -71,7 +77,7 @@ if ($action === 'crear_producto') {
     $codigo = nulo(isset($in['codigo']) ? $in['codigo'] : '');
     if ($codigo && val('SELECT COUNT(*) FROM productos WHERE farmacia_id = ? AND codigo = ?', [$F, $codigo])) json_out(['ok' => false, 'error' => 'Ya existe un producto con ese código']);
     $id = insert('productos', ['farmacia_id' => $F, 'nombre' => $nombre, 'codigo' => $codigo, 'presentacion' => nulo(isset($in['presentacion']) ? $in['presentacion'] : ''), 'precio_venta' => (float) (isset($in['precio_venta']) ? $in['precio_venta'] : 0)]);
-    json_out(['ok' => true, 'data' => one('SELECT id, codigo, nombre, presentacion, precio_venta, precio_compra, 0 stock FROM productos WHERE id = ?', [$id])]);
+    json_out(['ok' => true, 'data' => one('SELECT id, codigo, nombre, presentacion, precio_venta, precio_compra, 0 stock, NULL img FROM productos WHERE id = ?', [$id])]);
 }
 
 if ($action === 'guardar_venta') {

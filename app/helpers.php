@@ -351,7 +351,7 @@ function paginar($total, $porPagina = 25)
 }
 
 // ---------- Migraciones automáticas (el hosting no tiene terminal) ----------
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 
 function migrar(PDO $pdo)
 {
@@ -363,6 +363,8 @@ function migrar(PDO $pdo)
     };
     // v2: logo de la farmacia
     if (!$col('farmacias', 'logo')) $pdo->exec('ALTER TABLE farmacias ADD COLUMN logo VARCHAR(255) NULL AFTER ticket_pie');
+    // v3: imagen de producto
+    if (!$col('productos', 'imagen')) $pdo->exec('ALTER TABLE productos ADD COLUMN imagen VARCHAR(255) NULL AFTER requiere_receta');
     if (session_status() === PHP_SESSION_ACTIVE) $_SESSION['schema_v'] = SCHEMA_VERSION;
 }
 
@@ -400,4 +402,87 @@ function procesar_logo($farmaciaId)
     $borrarActual();
     update('farmacias', ['logo' => 'uploads/logos/' . $nombre], 'id = ?', [$farmaciaId]);
     return null;
+}
+
+// ---------- Imágenes de producto ----------
+function img_url($ruta)
+{
+    if (!$ruta) return null;
+    $abs = __DIR__ . '/../' . $ruta;
+    return file_exists($abs) ? $ruta . '?v=' . filemtime($abs) : null;
+}
+
+function borrar_archivo_upload($ruta)
+{
+    if ($ruta && strpos($ruta, 'uploads/') === 0 && file_exists(__DIR__ . '/../' . $ruta)) @unlink(__DIR__ . '/../' . $ruta);
+}
+
+/**
+ * Guarda una imagen subida (campo $campo) en uploads/$subdir. Si el servidor tiene GD, la reduce a $maxLado px.
+ * Devuelve [ruta_relativa|null, error|null]. Sin archivo => [null, null].
+ */
+function guardar_imagen_subida($campo, $subdir, $prefijo, $maxLado = 600, $maxBytes = 5242880)
+{
+    if (empty($_FILES[$campo]) || $_FILES[$campo]['error'] === UPLOAD_ERR_NO_FILE) return [null, null];
+    $up = $_FILES[$campo];
+    if ($up['error'] === UPLOAD_ERR_INI_SIZE || $up['error'] === UPLOAD_ERR_FORM_SIZE) return [null, 'La imagen es demasiado grande.'];
+    if ($up['error'] !== UPLOAD_ERR_OK) return [null, 'No se pudo subir la imagen (código ' . $up['error'] . ').'];
+    if ($up['size'] > $maxBytes) return [null, 'La imagen no debe pesar más de ' . round($maxBytes / 1048576) . ' MB.'];
+    $info = @getimagesize($up['tmp_name']);
+    $tipos = [IMAGETYPE_PNG => 'png', IMAGETYPE_JPEG => 'jpg', IMAGETYPE_WEBP => 'webp', IMAGETYPE_GIF => 'gif'];
+    if (!$info || !isset($tipos[$info[2]])) return [null, 'La imagen debe ser PNG, JPG, WEBP o GIF.'];
+    $dir = __DIR__ . '/../uploads/' . $subdir;
+    if (!is_dir($dir) && !@mkdir($dir, 0755, true)) return [null, 'No se pudo crear la carpeta de imágenes en el servidor.'];
+    $base = $prefijo . '_' . bin2hex(random_bytes(5));
+    $ext = $tipos[$info[2]];
+
+    // Redimensionar con GD si está disponible (ahorra espacio y acelera las miniaturas)
+    $gd = function_exists('imagecreatetruecolor');
+    $cargar = ['png' => 'imagecreatefrompng', 'jpg' => 'imagecreatefromjpeg', 'webp' => 'imagecreatefromwebp', 'gif' => 'imagecreatefromgif'];
+    if ($gd && function_exists($cargar[$ext]) && ($src = @call_user_func($cargar[$ext], $up['tmp_name']))) {
+        $w = imagesx($src);
+        $h = imagesy($src);
+        // Respetar orientación de fotos de celular
+        if ($ext === 'jpg' && function_exists('exif_read_data')) {
+            $exif = @exif_read_data($up['tmp_name']);
+            $o = isset($exif['Orientation']) ? (int) $exif['Orientation'] : 1;
+            $rot = [3 => 180, 6 => -90, 8 => 90];
+            if (isset($rot[$o]) && ($r = imagerotate($src, $rot[$o], 0))) {
+                imagedestroy($src);
+                $src = $r;
+                $w = imagesx($src);
+                $h = imagesy($src);
+            }
+        }
+        $esc = min(1, $maxLado / max($w, $h));
+        $nw = max(1, (int) round($w * $esc));
+        $nh = max(1, (int) round($h * $esc));
+        $dst = imagecreatetruecolor($nw, $nh);
+        $alpha = in_array($ext, ['png', 'webp', 'gif']);
+        if ($alpha) {
+            imagealphablending($dst, false);
+            imagesavealpha($dst, true);
+            imagefill($dst, 0, 0, imagecolorallocatealpha($dst, 255, 255, 255, 127));
+        } else {
+            imagefill($dst, 0, 0, imagecolorallocate($dst, 255, 255, 255));
+        }
+        imagecopyresampled($dst, $src, 0, 0, 0, 0, $nw, $nh, $w, $h);
+        imagedestroy($src);
+        if ($alpha && function_exists('imagewebp')) {
+            $nombre = $base . '.webp';
+            $ok = @imagewebp($dst, $dir . '/' . $nombre, 85);
+        } elseif ($alpha) {
+            $nombre = $base . '.png';
+            $ok = @imagepng($dst, $dir . '/' . $nombre, 6);
+        } else {
+            $nombre = $base . '.jpg';
+            $ok = @imagejpeg($dst, $dir . '/' . $nombre, 85);
+        }
+        imagedestroy($dst);
+        if (!$ok) return [null, 'No se pudo guardar la imagen en el servidor.'];
+        return ['uploads/' . $subdir . '/' . $nombre, null];
+    }
+    $nombre = $base . '.' . $ext;
+    if (!@move_uploaded_file($up['tmp_name'], $dir . '/' . $nombre)) return [null, 'No se pudo guardar la imagen en el servidor.'];
+    return ['uploads/' . $subdir . '/' . $nombre, null];
 }

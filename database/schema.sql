@@ -76,6 +76,7 @@ CREATE TABLE IF NOT EXISTS productos (
   precio_venta DECIMAL(12,2) NOT NULL DEFAULT 0,
   stock_minimo INT NOT NULL DEFAULT 5,
   requiere_receta TINYINT(1) NOT NULL DEFAULT 0,
+  imagen VARCHAR(255) NULL,
   activo TINYINT(1) NOT NULL DEFAULT 1,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   KEY idx_prod_farmacia (farmacia_id, activo),

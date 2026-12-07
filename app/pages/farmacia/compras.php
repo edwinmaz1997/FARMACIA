@@ -84,6 +84,11 @@ if ($a === 'nueva') {
 </div>
 
 <script>
+const PILL_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-1/2 h-1/2 max-w-5 max-h-5"><path d="m10.5 20.5 10-10a4.95 4.95 0 1 0-7-7l-10 10a4.95 4.95 0 1 0 7 7Z"/><path d="m8.5 8.5 7 7"/></svg>';
+function miniatura(url, cls) {
+  return url ? `<div class="${cls} shrink-0 rounded-lg border border-slate-200 bg-white overflow-hidden"><img src="${escapeHtml(url)}" alt="" loading="lazy" class="w-full h-full object-contain"></div>`
+             : `<div class="${cls} shrink-0 rounded-lg bg-slate-100 text-slate-400 grid place-items-center">${PILL_SVG}</div>`;
+}
 let lineas = [], res = [], tm = null;
 const $ = id => document.getElementById(id);
 async function api(action, opts = {}) {
@@ -100,13 +105,13 @@ $('buscar').addEventListener('keydown', async e => {
 async function buscar(v) {
   const r = await api('productos', { qs: '&q=' + encodeURIComponent(v) }); res = r.data || [];
   const box = $('resultados');
-  box.innerHTML = res.map((p, i) => `<button data-i="${i}" class="w-full text-left flex justify-between gap-3 px-4 py-3 hover:bg-slate-50"><div class="min-w-0"><div class="font-semibold text-sm truncate">${escapeHtml(p.nombre)}</div><div class="text-xs text-slate-500">${escapeHtml([p.presentacion, p.laboratorio, p.codigo].filter(Boolean).join(' · '))}</div></div><div class="text-xs text-slate-500 text-right shrink-0">Stock ${p.stock}<br>Costo ${fmtMoney(p.precio_compra)}</div></button>`).join('')
+  box.innerHTML = res.map((p, i) => `<button data-i="${i}" class="w-full text-left flex items-center gap-3 px-4 py-3 hover:bg-slate-50">${miniatura(p.img, 'h-10 w-10')}<div class="min-w-0 flex-1"><div class="font-semibold text-sm truncate">${escapeHtml(p.nombre)}</div><div class="text-xs text-slate-500">${escapeHtml([p.presentacion, p.laboratorio, p.codigo].filter(Boolean).join(' · '))}</div></div><div class="text-xs text-slate-500 text-right shrink-0">Stock ${p.stock}<br>Costo ${fmtMoney(p.precio_compra)}</div></button>`).join('')
     || `<div class="p-4 text-sm text-slate-500 text-center">Sin resultados · <button class="text-brand-700 font-semibold" onclick="crearProducto()">Crear producto</button></div>`;
   box.classList.remove('hidden');
   box.querySelectorAll('[data-i]').forEach(b => b.onclick = () => agregar(res[b.dataset.i]));
 }
 function agregar(p) {
-  lineas.push({ producto_id: p.id, nombre: p.nombre, detalle: [p.presentacion, p.laboratorio].filter(Boolean).join(' · '), lote: '', vencimiento: '', cantidad: 1, costo: Number(p.precio_compra) || 0, precio_venta: Number(p.precio_venta) || 0 });
+  lineas.push({ producto_id: p.id, nombre: p.nombre, detalle: [p.presentacion, p.laboratorio].filter(Boolean).join(' · '), lote: '', vencimiento: '', cantidad: 1, costo: Number(p.precio_compra) || 0, precio_venta: Number(p.precio_venta) || 0, img: p.img || null });
   $('buscar').value = ''; $('resultados').classList.add('hidden'); render();
   const ins = document.querySelectorAll('#lineas > div:last-child input'); if (ins[0] && innerWidth >= 1024) ins[0].focus();
 }
@@ -115,6 +120,7 @@ function render() {
   $('lineas').innerHTML = lineas.length ? lineas.map((l, k) => `
     <div class="grid grid-cols-2 lg:grid-cols-[minmax(0,1fr)_110px_150px_90px_110px_110px_110px_36px] gap-3 px-5 py-4 lg:py-3 items-center">
       <div class="col-span-2 lg:col-span-1 flex items-start gap-2 min-w-0">
+        ${miniatura(l.img, 'h-10 w-10')}
         <div class="flex-1 min-w-0"><div class="font-semibold text-sm">${escapeHtml(l.nombre)}</div><div class="text-xs text-slate-500 truncate">${escapeHtml(l.detalle)}</div></div>
         <button onclick="lineas.splice(${k},1);render()" class="lg:hidden p-2 -m-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50">✕</button>
       </div>

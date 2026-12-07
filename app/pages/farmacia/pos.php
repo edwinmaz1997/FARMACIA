@@ -112,6 +112,11 @@ $puedePrecio = is_admin();
 </div>
 
 <script>
+const PILL_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-1/2 h-1/2 max-w-5 max-h-5"><path d="m10.5 20.5 10-10a4.95 4.95 0 1 0-7-7l-10 10a4.95 4.95 0 1 0 7 7Z"/><path d="m8.5 8.5 7 7"/></svg>';
+function miniatura(url, cls) {
+  return url ? `<div class="${cls} shrink-0 rounded-lg border border-slate-200 bg-white overflow-hidden"><img src="${escapeHtml(url)}" alt="" loading="lazy" class="w-full h-full object-contain"></div>`
+             : `<div class="${cls} shrink-0 rounded-lg bg-slate-100 text-slate-400 grid place-items-center">${PILL_SVG}</div>`;
+}
 const PUEDE_PRECIO = <?= $puedePrecio ? 'true' : 'false' ?>;
 let cart = [], cliente = null, metodo = 'efectivo', resultados = [], selIdx = -1, timer = null;
 const $ = id => document.getElementById(id);
@@ -147,7 +152,7 @@ function pintarResultados() {
   box.innerHTML = resultados.map((p, i) => {
     const sin = Number(p.stock) <= 0;
     return `<button data-i="${i}" class="w-full text-left flex items-center gap-3 px-4 py-3 ${i === selIdx ? 'bg-brand-50' : 'hover:bg-slate-50'} ${sin ? 'opacity-50' : ''}">
-      <div class="h-10 w-10 rounded-xl bg-slate-100 grid place-items-center text-slate-500"><i data-lucide="pill" class="w-4 h-4"></i></div>
+      ${miniatura(p.img, 'h-12 w-12')}
       <div class="flex-1 min-w-0"><div class="font-semibold text-sm truncate">${escapeHtml(p.nombre)} ${p.requiere_receta == 1 ? '<span class="chip bg-amber-50 text-amber-700">Receta</span>' : ''}</div>
       <div class="text-xs text-slate-500 truncate">${escapeHtml([p.presentacion, p.principio_activo, p.laboratorio, p.codigo].filter(Boolean).join(' · '))}</div></div>
       <div class="text-right shrink-0"><div class="font-bold text-sm">${fmtMoney(p.precio_venta)}</div><div class="text-xs ${sin ? 'text-rose-600' : 'text-slate-500'}">${sin ? 'Sin stock' : 'Stock ' + p.stock}</div></div>
@@ -161,7 +166,7 @@ function agregar(p) {
   if (Number(p.stock) <= 0) { alert('"' + p.nombre + '" no tiene stock disponible.'); return; }
   const ex = cart.find(i => i.producto_id == p.id);
   if (ex) { if (ex.cantidad < ex.stock) ex.cantidad++; else alert('No hay más stock disponible.'); }
-  else cart.unshift({ producto_id: p.id, nombre: p.nombre, detalle: [p.presentacion, p.laboratorio].filter(Boolean).join(' · '), precio: Number(p.precio_venta), cantidad: 1, stock: Number(p.stock), receta: p.requiere_receta == 1, venc: p.prox_venc });
+  else cart.unshift({ producto_id: p.id, nombre: p.nombre, detalle: [p.presentacion, p.laboratorio].filter(Boolean).join(' · '), precio: Number(p.precio_venta), cantidad: 1, stock: Number(p.stock), receta: p.requiere_receta == 1, venc: p.prox_venc, img: p.img || null });
   $('buscar').value = ''; ocultar(); render(); $('buscar').focus();
 }
 function render() {
@@ -172,6 +177,7 @@ function render() {
   } else {
     box.innerHTML = cart.map((i, k) => `
       <div class="flex flex-wrap sm:flex-nowrap items-center gap-3 px-5 py-3.5">
+        ${miniatura(i.img, 'h-11 w-11 hidden sm:block')}
         <div class="flex-1 min-w-[180px]">
           <div class="font-semibold text-sm">${escapeHtml(i.nombre)} ${i.receta ? '<span class="chip bg-amber-50 text-amber-700">Requiere receta</span>' : ''}</div>
           <div class="text-xs text-slate-500">${escapeHtml(i.detalle)} ${i.venc ? '· vence ' + i.venc.split('-').reverse().join('/') : ''} · disp. ${i.stock}</div>
@@ -280,11 +286,13 @@ async function cargarTop() {
 function pintarTop() {
   const box = $('topProductos');
   if (!topProd.length) { $('topBox').classList.add('hidden'); return; }
+  const hayImg = topProd.some(p => p.img);
   box.innerHTML = topProd.map((p, i) => {
     const enCarro = cart.find(c => c.producto_id == p.id);
+    const foto = hayImg ? `<div class="h-20 -mx-1 -mt-1 mb-2 rounded-lg ${p.img ? 'bg-white' : 'bg-slate-50 text-slate-300'} overflow-hidden grid place-items-center">${p.img ? `<img src="${escapeHtml(p.img)}" alt="" loading="lazy" class="w-full h-full object-contain">` : PILL_SVG}</div>` : '';
     return `<button data-t="${i}" class="${i >= 6 ? 'hidden sm:flex' : 'flex'} relative flex-col text-left rounded-xl border ${enCarro ? 'border-brand-400 bg-brand-50/60' : 'border-slate-200 bg-white hover:border-brand-300 hover:bg-brand-50/30'} p-3 transition active:scale-[.98]">
       ${enCarro ? `<span class="absolute -top-2 -right-2 h-6 min-w-6 px-1.5 rounded-full bg-brand-600 text-white text-xs font-bold grid place-items-center">${enCarro.cantidad}</span>` : ''}
-      <span class="font-semibold text-sm leading-snug line-clamp-2">${escapeHtml(p.nombre)}</span>
+      ${foto}<span class="font-semibold text-sm leading-snug line-clamp-2">${escapeHtml(p.nombre)}</span>
       <span class="text-[11px] text-slate-500 truncate w-full">${escapeHtml(p.presentacion || p.laboratorio || '')}</span>
       <span class="mt-auto pt-1.5 flex items-end justify-between w-full gap-2"><span class="font-extrabold text-brand-700">${fmtMoney(p.precio_venta)}</span><span class="text-[11px] ${Number(p.stock) <= Number(p.stock_minimo) ? 'text-amber-600' : 'text-slate-400'}">Stock ${p.stock}</span></span>
     </button>`;

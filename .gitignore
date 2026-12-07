@@ -4,3 +4,4 @@ node_modules/
 *.log
 uploads/logos/*
 !uploads/logos/.gitkeep
+uploads/productos/

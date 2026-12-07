@@ -234,6 +234,13 @@ function install_ui()
 }
 
 // ---------- Componentes ----------
+function thumb($ruta, $clase = 'h-10 w-10')
+{
+    $u = img_url($ruta);
+    if ($u) return '<div class="' . $clase . ' shrink-0 rounded-lg border border-slate-200 bg-white overflow-hidden"><img src="' . e($u) . '" alt="" loading="lazy" class="w-full h-full object-contain"></div>';
+    return '<div class="' . $clase . ' shrink-0 rounded-lg bg-slate-100 text-slate-400 grid place-items-center"><i data-lucide="pill" class="w-4 h-4"></i></div>';
+}
+
 function logo_field($f)
 {
     $url = logo_url($f);

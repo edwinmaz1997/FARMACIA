@@ -47,7 +47,20 @@ if (is_post()) {
                 registrar_movimiento($id, $lid, 'ajuste_entrada', $ini, 'Inventario inicial');
             }
         }
-        flash('success', 'Producto guardado.');
+        // Imagen del producto
+        $actual = val('SELECT imagen FROM productos WHERE id = ? AND farmacia_id = ?', [$id, $F]);
+        if (p('quitar_imagen') === '1' && $actual) {
+            borrar_archivo_upload($actual);
+            update('productos', ['imagen' => null], 'id = ?', [$id]);
+            $actual = null;
+        }
+        list($ruta, $errImg) = guardar_imagen_subida('imagen', 'productos/f' . $F, 'p' . $id, 600);
+        if ($ruta) {
+            borrar_archivo_upload($actual);
+            update('productos', ['imagen' => $ruta], 'id = ?', [$id]);
+        }
+        if ($errImg) flash('warning', 'El producto se guardó, pero la imagen no: ' . $errImg);
+        else flash('success', 'Producto guardado.');
         if (p('otro')) redirect('productos', ['a' => 'nuevo']);
         redirect('productos', ['a' => 'ver', 'id' => $id]);
     }
@@ -67,6 +80,7 @@ if (is_post()) {
             update('productos', ['activo' => 0], 'id = ? AND farmacia_id = ?', [$id, $F]);
             flash('success', 'El producto tiene historial, así que se desactivó en lugar de eliminarse.');
         } else {
+            borrar_archivo_upload(val('SELECT imagen FROM productos WHERE id = ? AND farmacia_id = ?', [$id, $F]));
             q('DELETE FROM productos WHERE id = ? AND farmacia_id = ?', [$id, $F]);
             flash('success', 'Producto eliminado.');
         }
@@ -90,7 +104,7 @@ if ($a === 'nuevo' || $a === 'editar') {
     layout_start($pr ? 'Editar producto' : 'Nuevo producto', 'productos');
     page_header($pr ? 'Editar producto' : 'Nuevo producto', '', '<a href="' . url('productos') . '" class="btn-light"><i data-lucide="arrow-left" class="w-4 h-4"></i> Productos</a>');
     ?>
-<form method="post" class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+<form method="post" enctype="multipart/form-data" class="grid grid-cols-1 lg:grid-cols-3 gap-6">
   <?= csrf_field() ?><input type="hidden" name="accion" value="guardar"><input type="hidden" name="id" value="<?= $pr ? (int) $pr['id'] : 0 ?>">
   <div class="card p-6 lg:col-span-2">
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -105,6 +119,23 @@ if ($a === 'nuevo' || $a === 'editar') {
     </div>
   </div>
   <div class="space-y-6">
+    <div class="card p-6">
+      <h3 class="font-bold mb-4">Imagen</h3>
+      <?php $iu = $pr ? img_url($pr['imagen']) : null; ?>
+      <label id="imgDrop" class="relative block aspect-square max-h-64 mx-auto rounded-2xl border-2 border-dashed border-slate-300 hover:border-brand-400 bg-slate-50 cursor-pointer overflow-hidden transition">
+        <img id="imgPrev" src="<?= $iu ? e($iu) : '' ?>" alt="" class="<?= $iu ? '' : 'hidden ' ?>absolute inset-0 w-full h-full object-contain bg-white">
+        <div id="imgVacia" class="<?= $iu ? 'hidden ' : '' ?>absolute inset-0 flex flex-col items-center justify-center gap-2 text-slate-400 text-center p-4">
+          <i data-lucide="image-plus" class="w-10 h-10"></i>
+          <span class="text-sm font-semibold text-slate-500">Toca para subir una foto</span>
+          <span class="text-xs">o arrástrala aquí · PNG, JPG o WEBP</span>
+        </div>
+        <input type="file" name="imagen" id="imgInput" accept="image/*" class="hidden">
+      </label>
+      <div class="flex items-center justify-between mt-3 text-xs">
+        <span class="text-slate-500">Se muestra en el buscador y en la venta.</span>
+        <?php if ($iu): ?><label class="flex items-center gap-1.5 text-rose-600 font-semibold cursor-pointer"><input type="checkbox" name="quitar_imagen" value="1" id="quitarImg" class="rounded text-rose-600"> Quitar</label><?php endif; ?>
+      </div>
+    </div>
     <div class="card p-6 space-y-4">
       <h3 class="font-bold">Precios e inventario</h3>
       <div class="grid grid-cols-2 gap-3">
@@ -136,6 +167,17 @@ if ($a === 'nuevo' || $a === 'editar') {
 <script>
 function margen() { const c = +pc.value || 0, v = +pv.value || 0; margen_el.textContent = v ? (((v - c) / v) * 100).toFixed(1) + '% · ganancia ' + fmtMoney(v - c) : '—'; }
 const margen_el = document.getElementById('margen'); pc.oninput = pv.oninput = margen; margen();
+function mostrarImg(file) {
+  if (!file || !file.type.startsWith('image/')) return;
+  if (file.size > 5 * 1024 * 1024) { alert('La imagen no debe pesar más de 5 MB.'); imgInput.value = ''; return; }
+  const r = new FileReader();
+  r.onload = e => { imgPrev.src = e.target.result; imgPrev.classList.remove('hidden'); imgVacia.classList.add('hidden'); const q = document.getElementById('quitarImg'); if (q) q.checked = false; };
+  r.readAsDataURL(file);
+}
+imgInput.addEventListener('change', () => mostrarImg(imgInput.files[0]));
+['dragover', 'dragenter'].forEach(ev => imgDrop.addEventListener(ev, e => { e.preventDefault(); imgDrop.classList.add('border-brand-500'); }));
+['dragleave', 'drop'].forEach(ev => imgDrop.addEventListener(ev, e => { e.preventDefault(); imgDrop.classList.remove('border-brand-500'); }));
+imgDrop.addEventListener('drop', e => { const f = e.dataTransfer.files[0]; if (!f) return; const dt = new DataTransfer(); dt.items.add(f); imgInput.files = dt.files; mostrarImg(f); });
 </script>
 <?php
     layout_end();
@@ -154,13 +196,17 @@ if ($a === 'ver') {
         '<a href="' . url('productos') . '" class="btn-light"><i data-lucide="arrow-left" class="w-4 h-4"></i> Productos</a><a href="' . url('kardex', ['id' => $pr['id']]) . '" class="btn-light"><i data-lucide="history" class="w-4 h-4"></i> Kardex</a>'
         . (is_admin() ? '<a href="' . url('productos', ['a' => 'editar', 'id' => $pr['id']]) . '" class="btn-dark"><i data-lucide="pencil" class="w-4 h-4"></i> Editar</a>' : ''));
     ?>
-<div class="grid grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
+<?php $iu = img_url($pr['imagen']); ?>
+<div class="<?= $iu ? 'grid grid-cols-1 md:grid-cols-[200px_1fr] gap-4 mb-6' : '' ?>">
+<?php if ($iu): ?><a href="<?= e($iu) ?>" target="_blank" class="card p-2 block aspect-square max-w-[200px] w-full mx-auto md:mx-0"><img src="<?= e($iu) ?>" alt="<?= e($pr['nombre']) ?>" class="w-full h-full object-contain rounded-xl"></a><?php endif; ?>
+<div class="grid grid-cols-2 <?= $iu ? 'xl:grid-cols-2 2xl:grid-cols-4' : 'xl:grid-cols-4' ?> gap-4 <?= $iu ? '' : 'mb-6' ?> h-fit">
   <?php
   stat_card('Stock actual', num($stock) . ' <span class="text-sm font-semibold text-slate-400">' . e($pr['unidad']) . '</span>', 'package', $stock <= $pr['stock_minimo'] ? 'rose' : 'brand', 'Mínimo ' . num($pr['stock_minimo']));
   stat_card('Precio de venta', money($pr['precio_venta']), 'tag', 'indigo', is_admin() ? 'Costo ' . money($pr['precio_compra']) : '');
   stat_card('Vendido (30 días)', num($vend['c']), 'trending-up', 'emerald', money($vend['t']));
   if (is_admin()) stat_card('Valor en inventario', money(array_sum(array_map(function ($l) { return $l['cantidad_actual'] * $l['costo_unitario']; }, $lotes))), 'coins', 'amber', 'A costo');
   ?>
+</div>
 </div>
 <div class="card overflow-hidden">
   <div class="p-5 border-b border-slate-100 flex items-center justify-between"><h3 class="font-bold">Lotes</h3><span class="text-xs text-slate-500">Las ventas descuentan primero el lote que vence antes (FEFO)</span></div>
@@ -265,9 +311,14 @@ page_header('Productos', num($total) . ' productos', '<a href="' . url('producto
       <?php foreach ($lista as $r): $d = dias_hasta($r['prox_venc']); ?>
         <tr>
           <td>
-            <a href="<?= url('productos', ['a' => 'ver', 'id' => $r['id']]) ?>" class="font-semibold text-slate-900 hover:text-brand-700"><?= e($r['nombre']) ?></a>
-            <?= $r['requiere_receta'] ? badge('Rx', 'amber') : '' ?>
-            <div class="text-xs text-slate-500"><?= e(implode(' · ', array_filter([$r['presentacion'], $r['principio_activo'], $r['laboratorio'], $r['codigo']]))) ?></div>
+            <div class="flex items-center gap-3">
+              <?= thumb($r['imagen']) ?>
+              <div class="min-w-0">
+                <a href="<?= url('productos', ['a' => 'ver', 'id' => $r['id']]) ?>" class="font-semibold text-slate-900 hover:text-brand-700"><?= e($r['nombre']) ?></a>
+                <?= $r['requiere_receta'] ? badge('Rx', 'amber') : '' ?>
+                <div class="text-xs text-slate-500"><?= e(implode(' · ', array_filter([$r['presentacion'], $r['principio_activo'], $r['laboratorio'], $r['codigo']]))) ?></div>
+              </div>
+            </div>
           </td>
           <td class="hidden md:table-cell text-slate-500"><?= e($r['categoria'] ?: '—') ?></td>
           <td class="text-right font-semibold whitespace-nowrap"><?= money($r['precio_venta']) ?></td>
